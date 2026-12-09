@@ -22,6 +22,14 @@ const CATEGORY_LABELS = {
   ferreteria: "Ferretería y Herramientas",
 };
 
+const CATEGORY_IMAGES = {
+  "obra-gris": "assets/obra-gruesa.jpg",
+  plomeria: "assets/remodelacion-acabados.jpg",
+  electricidad: "assets/hero-ferremateriales.jpg",
+  pintura: "assets/remodelacion-acabados.jpg",
+  ferreteria: "assets/hero-ferremateriales.jpg",
+};
+
 const CATALOG_ITEMS = [
   {
     id: "OG-001",
@@ -261,7 +269,6 @@ const mobileQuoteCount = document.getElementById("mobileQuoteCount");
 const quoteDrawer = document.getElementById("quoteDrawer");
 const drawerBackdrop = document.getElementById("drawerBackdrop");
 const quoteItemsList = document.getElementById("quoteItemsList");
-const quoteScrollHint = document.getElementById("quoteScrollHint");
 const drawerEmptyState = document.getElementById("drawerEmptyState");
 const customItemInput = document.getElementById("customItemInput");
 const addCustomItemBtn = document.getElementById("addCustomItemBtn");
@@ -270,9 +277,10 @@ const drawerClientName = document.getElementById("drawerClientName");
 const drawerDeliveryType = document.getElementById("drawerDeliveryType");
 const drawerProjectUse = document.getElementById("drawerProjectUse");
 const drawerExtraNote = document.getElementById("drawerExtraNote");
-const waMessagePreview = document.getElementById("waMessagePreview");
+const cartSummaryCard = document.getElementById("cartSummaryCard");
+const cartDistinctCount = document.getElementById("cartDistinctCount");
+const cartTotalUnits = document.getElementById("cartTotalUnits");
 const sendWaQuoteBtn = document.getElementById("sendWaQuoteBtn");
-const copyWaMessageBtn = document.getElementById("copyWaMessageBtn");
 const clearQuoteBtn = document.getElementById("clearQuoteBtn");
 
 const projectQuoteForm = document.getElementById("projectQuoteForm");
@@ -391,10 +399,15 @@ function renderCatalog() {
 
   visibleItems.forEach((item) => {
     const inQuote = state.quoteItems.find((q) => q.id === item.id);
+    const imgSrc = CATEGORY_IMAGES[item.category] || "assets/hero-ferremateriales.jpg";
     const card = document.createElement("article");
     card.className = "product-card";
     card.innerHTML = `
       <div>
+        <div class="product-card__media">
+          <img src="${imgSrc}" alt="${item.name}" loading="lazy" />
+          <span class="product-card__media-badge">${CATEGORY_LABELS[item.category]}</span>
+        </div>
         <div class="product-card__top">
           <span class="product-card__cat">${CATEGORY_LABELS[item.category]}</span>
           <span class="product-card__sku">${item.id}</span>
@@ -410,7 +423,7 @@ function renderCatalog() {
           <button type="button" class="qty-inc" aria-label="Aumentar cantidad">+</button>
         </div>
         <button type="button" class="btn-add-quote ${inQuote ? "is-added" : ""}" data-id="${item.id}">
-          ${inQuote ? `En lista (${inQuote.qty}) · Sumar` : "Agregar a cotización"}
+          ${inQuote ? `En carrito (${inQuote.qty}) · +` : "Agregar al carrito"}
         </button>
       </div>
     `;
@@ -428,6 +441,8 @@ function renderCatalog() {
       const qty = Math.max(1, parseInt(qtyInput.value, 10) || 1);
       addItemToQuote({
         id: item.id,
+        category: item.category,
+        image: imgSrc,
         name: item.name,
         unit: item.unit,
         qty,
@@ -482,72 +497,87 @@ function clearQuote() {
   saveQuoteToStorage();
   updateQuoteUI();
   renderCatalog();
-  showToast("Lista de cotización vaciada");
+  showToast("Carrito vaciado");
 }
 
 function buildWhatsAppMessage() {
-  const clientName = drawerClientName.value.trim() || "Cliente / Maestro de obra";
+  const clientName = drawerClientName.value.trim() || "Cliente";
   const delivery = drawerDeliveryType.value;
   const useCase = drawerProjectUse.value;
   const extraNote = drawerExtraNote.value.trim();
 
   const lines = [
-    `Hola *${STORE_CONFIG.storeName}*, solicito cotización y disponibilidad del día:`,
+    `Hola *${STORE_CONFIG.storeName}*, quiero realizar el siguiente pedido:`,
     "",
-    `*Solicitante:* ${clientName}`,
+    `*Cliente:* ${clientName}`,
+    `*Modalidad:* ${delivery}`,
     `*Uso:* ${useCase}`,
-    `*Entrega / Retiro:* ${delivery}`,
   ];
 
   if (state.quoteItems.length > 0) {
-    lines.push("", "*Materiales solicitados:*");
+    lines.push("", "*Pedido del carrito:*");
     state.quoteItems.forEach((item, idx) => {
-      lines.push(`${idx + 1}. ${item.name} — Cantidad: *${item.qty}* (${item.unit})`);
+      lines.push(`${idx + 1}. ${item.qty}x ${item.name} (${item.unit})`);
     });
   } else {
-    lines.push("", "*Materiales:* (Consulta general / por detallar)");
+    lines.push("", "*Consulta:* Disponibilidad y precios del día.");
   }
 
   if (extraNote) {
     lines.push("", `*Nota:* ${extraNote}`);
   }
 
-  lines.push("", `Enviado desde el catálogo digital · Tel. tienda: ${STORE_CONFIG.landline}`);
   return lines.join("\n");
 }
 
 function updateQuoteUI() {
   const totalLines = state.quoteItems.length;
-  headerQuoteCount.textContent = totalLines;
-  catalogQuoteCount.textContent = `${totalLines} ${totalLines === 1 ? "ítem" : "ítems"}`;
-  mobileQuoteCount.textContent = totalLines;
+  const totalUnits = state.quoteItems.reduce((sum, item) => sum + (Number(item.qty) || 0), 0);
+  headerQuoteCount.textContent = totalUnits;
+  catalogQuoteCount.textContent = `${totalLines} ${totalLines === 1 ? "producto" : "productos"}`;
+  mobileQuoteCount.textContent = totalUnits;
+  cartDistinctCount.textContent = totalLines;
+  cartTotalUnits.textContent = totalUnits;
+  cartSummaryCard.hidden = totalLines === 0;
 
   // Mostrar barra móvil si hay items y pantalla pequeña
   mobileQuoteBar.hidden = totalLines === 0 || window.innerWidth > 768;
 
   drawerEmptyState.hidden = totalLines > 0;
   quoteItemsList.hidden = totalLines === 0;
-  quoteScrollHint.hidden = totalLines <= 3;
-  if (totalLines > 3) {
-    quoteScrollHint.textContent = `Máx. 3 filas visibles · Desliza para ver los ${totalLines} ítems`;
-  }
   quoteItemsList.innerHTML = "";
 
   state.quoteItems.forEach((item, index) => {
+    const matchedCatalog = CATALOG_ITEMS.find((p) => p.id === item.id);
+    const thumbSrc = item.image || (matchedCatalog && CATEGORY_IMAGES[matchedCatalog.category]) || "";
+    const thumbHtml = thumbSrc
+      ? `<img src="${thumbSrc}" alt="${item.name}" />`
+      : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path></svg>`;
+
     const li = document.createElement("li");
     li.className = "quote-item";
     li.innerHTML = `
-      <div class="quote-item__info">
-        <strong>${item.name}</strong>
-        <span>${item.unit}</span>
-      </div>
-      <div class="quote-item__controls">
-        <div class="qty-stepper">
-          <button type="button" class="drawer-dec" aria-label="Disminuir">−</button>
-          <input type="number" class="drawer-qty" min="1" max="9999" value="${item.qty}" aria-label="Cantidad" />
-          <button type="button" class="drawer-inc" aria-label="Aumentar">+</button>
+      <div class="quote-item__thumb">${thumbHtml}</div>
+      <div class="quote-item__main">
+        <div class="quote-item__top">
+          <div class="quote-item__info">
+            <strong>${item.name}</strong>
+            <span>${item.unit}</span>
+          </div>
+          <button type="button" class="quote-item__remove" aria-label="Eliminar ${item.name}" title="Eliminar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="3 6 5 6 21 6"></polyline>
+              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+            </svg>
+          </button>
         </div>
-        <button type="button" class="quote-item__remove" aria-label="Eliminar material">Quitar</button>
+        <div class="quote-item__controls">
+          <div class="qty-stepper">
+            <button type="button" class="drawer-dec" aria-label="Disminuir">−</button>
+            <input type="number" class="drawer-qty" min="1" max="9999" value="${item.qty}" aria-label="Cantidad" />
+            <button type="button" class="drawer-inc" aria-label="Aumentar">+</button>
+          </div>
+        </div>
       </div>
     `;
 
@@ -560,8 +590,6 @@ function updateQuoteUI() {
 
     quoteItemsList.appendChild(li);
   });
-
-  waMessagePreview.textContent = buildWhatsAppMessage();
 }
 
 // Drawer controls
@@ -672,6 +700,8 @@ document.querySelectorAll(".starter-kit").forEach((btn) => {
         addItemToQuote(
           {
             id: product.id,
+            category: product.category,
+            image: CATEGORY_IMAGES[product.category],
             name: product.name,
             unit: product.unit,
             qty: entry.qty,
@@ -681,7 +711,7 @@ document.querySelectorAll(".starter-kit").forEach((btn) => {
       }
     });
     openDrawer();
-    showToast("Kit base cargado en tu lista de cotización");
+    showToast("Kit base agregado a tu carrito");
   });
 });
 
@@ -706,28 +736,14 @@ customItemInput.addEventListener("keydown", (e) => {
   }
 });
 
-// Live preview updates
-[drawerClientName, drawerDeliveryType, drawerProjectUse, drawerExtraNote].forEach((el) => {
-  el.addEventListener("input", () => {
-    waMessagePreview.textContent = buildWhatsAppMessage();
-  });
-  el.addEventListener("change", () => {
-    waMessagePreview.textContent = buildWhatsAppMessage();
-  });
-});
-
-copyWaMessageBtn.addEventListener("click", () => {
-  copyText(buildWhatsAppMessage(), "Cotización copiada al portapapeles");
-});
-
 sendWaQuoteBtn.addEventListener("click", () => {
   if (state.quoteItems.length === 0 && !drawerExtraNote.value.trim()) {
-    showToast("Agrega al menos un material o nota antes de enviar");
+    showToast("Agrega al menos un producto al carrito antes de enviar");
     return;
   }
   const msg = buildWhatsAppMessage();
   openWhatsAppWithText(msg);
-  showToast("Abriendo WhatsApp con tu lista de materiales...");
+  showToast("Abriendo WhatsApp con tu pedido...");
 });
 
 clearQuoteBtn.addEventListener("click", clearQuote);
